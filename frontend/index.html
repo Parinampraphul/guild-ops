@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GuildOps — Event Operations for Tech Communities</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:1.25rem 1.5rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; }
+  header h1 { margin:0; font-size:1.5rem; } header h1 span { color:var(--accent); }
+  header p { margin:.25rem 0 0; color:var(--muted); }
+  main { max-width:1100px; margin:0 auto; padding:0 1.5rem 3rem; display:grid; gap:1.25rem; }
+  .card { background:var(--card); border-radius:14px; padding:1.25rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:1rem; }
+  .event h3 { margin:.2rem 0; } .muted { color:var(--muted); font-size:.9rem; }
+  .badge { display:inline-block; padding:.15rem .55rem; border-radius:999px; font-size:.78rem; background:#0b3b52; color:var(--accent); }
+  .badge.full { background:#4a2c05; color:var(--warn); } .badge.ok { background:#06392a; color:var(--ok); }
+  input, textarea, select { width:100%; padding:.6rem .7rem; margin:.3rem 0 .7rem; border-radius:8px; border:1px solid #334155; background:#0f172a; color:var(--text); }
+  label { font-size:.85rem; color:var(--muted); }
+  button { background:var(--accent); color:#082f49; border:0; padding:.6rem 1rem; border-radius:8px; font-weight:600; cursor:pointer; }
+  button.secondary { background:#334155; color:var(--text); } button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:.75rem; margin-top:.75rem; }
+  .kpi { background:#0f172a; border-radius:10px; padding:.8rem; text-align:center; }
+  .kpi b { font-size:1.4rem; display:block; } .kpi span { color:var(--muted); font-size:.8rem; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; } th,td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid #334155; }
+  #toast { position:fixed; bottom:1rem; left:50%; transform:translateX(-50%); background:#020617; border:1px solid var(--accent); padding:.7rem 1.1rem; border-radius:10px; display:none; max-width:90vw; }
+  .qr svg { width:180px; height:180px; background:#fff; border-radius:10px; padding:8px; }
+  .hidden { display:none; } a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Guild<span>Ops</span></h1>
+    <p>Capacity-safe RSVP, waitlist promotion, QR check-in &amp; KPIs for tech communities.</p>
+  </div>
+  <div id="auth-area" class="row"></div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Upcoming events</h2>
+      <button class="secondary" onclick="loadEvents()">Refresh</button>
+    </div>
+    <div id="events" class="grid" style="margin-top:1rem"></div>
+  </section>
+
+  <section class="card hidden" id="register-card">
+    <h2 style="margin-top:0">Register — <span id="register-title"></span></h2>
+    <form id="register-form">
+      <label>Your name<input name="attendee_name" required minlength="2"></label>
+      <label>Your email<input name="attendee_email" type="email" required></label>
+      <button type="submit">Register</button>
+      <button type="button" class="secondary" onclick="hide('register-card')">Cancel</button>
+    </form>
+    <div id="register-result" style="margin-top:1rem"></div>
+  </section>
+
+  <section class="card hidden" id="login-card">
+    <h2 style="margin-top:0">Organiser / volunteer login</h2>
+    <form id="login-form">
+      <label>Email<input name="email" type="email" required placeholder="organiser@guildops.local"></label>
+      <label>Password<input name="password" type="password" required placeholder="demo1234 (local demo)"></label>
+      <button type="submit">Log in</button>
+    </form>
+  </section>
+
+  <section class="card hidden" id="organiser-card">
+    <h2 style="margin-top:0">Organiser console</h2>
+    <form id="create-event-form">
+      <div class="grid">
+        <label>Title<input name="title" required minlength="3"></label>
+        <label>Topic<input name="topic"></label>
+        <label>Venue<input name="venue"></label>
+        <label>Capacity<input name="capacity" type="number" min="1" value="30" required></label>
+        <label>Starts<input name="starts_at" type="datetime-local" required></label>
+        <label>Ends<input name="ends_at" type="datetime-local" required></label>
+      </div>
+      <label>Description<textarea name="description" rows="2"></textarea></label>
+      <label class="row"><input type="checkbox" name="approval_required" style="width:auto"> Require organiser approval</label>
+      <div class="row" style="margin-top:.6rem">
+        <button type="submit">Create draft</button>
+        <button type="button" class="secondary" onclick="loadEvents(true)">Show drafts too</button>
+      </div>
+    </form>
+
+    <h3>Door check-in</h3>
+    <form id="checkin-form" class="row">
+      <input name="qr_token" placeholder="Paste QR token from attendee pass" style="flex:1;min-width:240px;margin:0">
+      <button type="submit">Check in</button>
+    </form>
+    <p id="checkin-result" class="muted"></p>
+
+    <h3>Event dashboard</h3>
+    <div class="row">
+      <select id="dashboard-event" style="flex:1;min-width:240px;margin:0"></select>
+      <button onclick="loadDashboard()">Load KPIs &amp; attendance</button>
+      <button class="secondary" onclick="downloadCsv()">Export CSV</button>
+    </div>
+    <div id="kpis" class="kpis"></div>
+    <div id="attendance" style="margin-top:1rem;overflow-x:auto"></div>
+    <div id="certificates" style="margin-top:1rem"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem('guildops_token') || '';
+let currentUser = JSON.parse(localStorage.getItem('guildops_user') || 'null');
+let selectedEventId = null;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 4500); }
+function hide(id) { $(id).classList.add('hidden'); }
+function show(id) { $(id).classList.remove('hidden'); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(path, { ...options, headers });
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  if (!res.ok) throw new Error((data && data.detail) || text || res.statusText);
+  return data;
+}
+
+function renderAuth() {
+  $('auth-area').innerHTML = currentUser
+    ? `<span class="muted">${esc(currentUser.email)} (${esc(currentUser.role)})</span><button class="secondary" onclick="logout()">Log out</button>`
+    : `<button onclick="show('login-card')">Organiser login</button>`;
+  if (currentUser) { show('organiser-card'); hide('login-card'); } else { hide('organiser-card'); }
+}
+
+async function loadEvents(includeUnpublished = false) {
+  try {
+    const events = await api('/api/events' + (includeUnpublished ? '?include_unpublished=true' : ''));
+    $('events').innerHTML = events.length ? events.map(e => `
+      <article class="card event" style="background:#0f172a">
+        <span class="badge ${e.seats_left === 0 ? 'full' : 'ok'}">${e.status} · ${e.seats_left} seats left</span>
+        <h3>${esc(e.title)}</h3>
+        <p class="muted">${esc(e.topic)} · ${esc(e.venue)}<br>${new Date(e.starts_at).toLocaleString()}<br>
+        ${e.confirmed_count}/${e.capacity} confirmed · ${e.waitlisted_count} waitlisted${e.approval_required ? ' · approval required' : ''}</p>
+        <p>${esc(e.description)}</p>
+        <div class="row">
+          ${e.status === 'published' ? `<button onclick="openRegister(${e.id}, '${esc(e.title).replace(/'/g, "\\'")}')">Register</button>` : ''}
+          ${currentUser && currentUser.role === 'organiser' && e.status === 'draft' ? `<button onclick="publishEvent(${e.id})">Publish</button>` : ''}
+          ${currentUser && currentUser.role === 'organiser' && e.status !== 'cancelled' ? `<button class="secondary" onclick="cancelEvent(${e.id})">Cancel event</button>` : ''}
+        </div>
+      </article>`).join('') : '<p class="muted">No published events yet. Log in as organiser and create one.</p>';
+    $('dashboard-event').innerHTML = events.map(e => `<option value="${e.id}">${esc(e.title)} (${e.status})</option>`).join('');
+  } catch (err) { toast(err.message); }
+}
+
+function openRegister(id, title) {
+  selectedEventId = id; $('register-title').textContent = title;
+  $('register-result').innerHTML = ''; show('register-card');
+  $('register-card').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('register-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(ev.target));
+  try {
+    const reg = await api(`/api/events/${selectedEventId}/registrations`, { method: 'POST', body: JSON.stringify(data) });
+    $('register-result').innerHTML = `
+      <p><span class="badge ok">${esc(reg.status)}</span> ${esc(reg.message || '')}</p>
+      ${reg.qr_svg ? `<div class="qr">${reg.qr_svg}</div><p class="muted">Your QR pass token (shown once):<br><code style="word-break:break-all">${esc(reg.qr_token)}</code></p>` : ''}
+      <p><a href="/api/registrations/${reg.id}/calendar.ics?email=${encodeURIComponent(reg.attendee_email)}">Download calendar invite (.ics)</a></p>`;
+    loadEvents();
+  } catch (err) { toast(err.message); }
+});
+
+$('login-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(ev.target));
+  try {
+    const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(data) });
+    token = res.access_token; currentUser = res.user;
+    localStorage.setItem('guildops_token', token);
+    localStorage.setItem('guildops_user', JSON.stringify(currentUser));
+    renderAuth(); loadEvents(true); toast('Logged in as ' + currentUser.email);
+  } catch (err) { toast(err.message); }
+});
+
+function logout() {
+  token = ''; currentUser = null;
+  localStorage.removeItem('guildops_token'); localStorage.removeItem('guildops_user');
+  renderAuth(); loadEvents();
+}
+
+$('create-event-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const form = new FormData(ev.target);
+  const data = Object.fromEntries(form);
+  data.capacity = Number(data.capacity);
+  data.approval_required = form.get('approval_required') === 'on';
+  data.starts_at = new Date(data.starts_at).toISOString();
+  data.ends_at = new Date(data.ends_at).toISOString();
+  try {
+    const event = await api('/api/events', { method: 'POST', body: JSON.stringify(data) });
+    toast('Draft created: ' + event.title + ' — publish it to open registration.');
+    ev.target.reset(); loadEvents(true);
+  } catch (err) { toast(err.message); }
+});
+
+async function publishEvent(id) {
+  try { await api(`/api/events/${id}/publish`, { method: 'POST' }); toast('Event published'); loadEvents(true); }
+  catch (err) { toast(err.message); }
+}
+async function cancelEvent(id) {
+  try { await api(`/api/events/${id}/cancel`, { method: 'POST' }); toast('Event cancelled'); loadEvents(true); }
+  catch (err) { toast(err.message); }
+}
+
+$('checkin-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(ev.target));
+  try {
+    const res = await api('/api/check-in', { method: 'POST', body: JSON.stringify(data) });
+    $('checkin-result').textContent = `${res.attendee_name}: ${res.status.replaceAll('_', ' ')} at ${new Date(res.checked_in_at).toLocaleTimeString()}`;
+    ev.target.reset();
+  } catch (err) { $('checkin-result').textContent = err.message; }
+});
+
+async function loadDashboard() {
+  const id = $('dashboard-event').value;
+  if (!id) return toast('No event selected');
+  try {
+    const [kpis, attendance, certs] = await Promise.all([
+      api(`/api/events/${id}/kpis`),
+      api(`/api/events/${id}/attendance`),
+      api(`/api/events/${id}/certificate-eligible`),
+    ]);
+    const tiles = [
+      ['Registered', kpis.registered], ['Confirmed', kpis.confirmed], ['Waitlisted', kpis.waitlisted],
+      ['Attended', kpis.attended], ['No-shows', kpis.no_shows],
+      ['Conversion', Math.round(kpis.conversion_rate * 100) + '%'],
+      ['No-show rate', Math.round(kpis.no_show_rate * 100) + '%'],
+      ['Promotion rate', Math.round(kpis.waitlist_promotion_rate * 100) + '%'],
+    ];
+    $('kpis').innerHTML = tiles.map(([label, value]) => `<div class="kpi"><b>${value}</b><span>${label}</span></div>`).join('');
+    $('attendance').innerHTML = '<table><tr><th>Name</th><th>Email</th><th>Status</th><th>Checked in</th><th></th></tr>' +
+      attendance.map(a => `<tr><td>${esc(a.attendee_name)}</td><td>${esc(a.attendee_email)}</td><td>${esc(a.registration_status)}</td>
+        <td>${a.checked_in ? 'Yes (' + esc(a.method) + ')' : 'No'}</td>
+        <td>${!a.checked_in && a.registration_status === 'confirmed' ? `<button class="secondary" onclick="manualCheckIn(${a.registration_id})">Check in</button>` : ''}
+            ${a.registration_status === 'pending_approval' ? `<button onclick="approveReg(${a.registration_id})">Approve</button> <button class="secondary" onclick="rejectReg(${a.registration_id})">Reject</button>` : ''}</td></tr>`).join('') + '</table>';
+    $('certificates').innerHTML = '<h4>Certificate-eligible (attended)</h4>' +
+      (certs.length ? '<ul>' + certs.map(c => `<li>${esc(c.attendee_name)} — ${esc(c.attendee_email)}</li>`).join('') + '</ul>' : '<p class="muted">Nobody yet.</p>');
+  } catch (err) { toast(err.message); }
+}
+
+async function manualCheckIn(id) {
+  try { const r = await api('/api/check-in', { method: 'POST', body: JSON.stringify({ registration_id: id }) }); toast(r.attendee_name + ': ' + r.status); loadDashboard(); }
+  catch (err) { toast(err.message); }
+}
+async function approveReg(id) {
+  try { const r = await api(`/api/registrations/${id}/approve`, { method: 'POST' }); toast(r.message); loadDashboard(); loadEvents(true); }
+  catch (err) { toast(err.message); }
+}
+async function rejectReg(id) {
+  try { const r = await api(`/api/registrations/${id}/reject`, { method: 'POST' }); toast(r.message); loadDashboard(); }
+  catch (err) { toast(err.message); }
+}
+
+async function downloadCsv() {
+  const id = $('dashboard-event').value;
+  if (!id) return toast('No event selected');
+  const res = await fetch(`/api/events/${id}/export.csv`, { headers: { Authorization: 'Bearer ' + token } });
+  if (!res.ok) return toast('CSV export failed');
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `guildops-event-${id}-attendance.csv`; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+renderAuth();
+loadEvents();
+</script>
+</body>
+</html>
